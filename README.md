@@ -10,6 +10,7 @@ Upload PDF documents, build a searchable vector index, ask questions, and inspec
 - Splits extracted text with LangChain's recursive text splitter while preserving source, page, and chunk metadata.
 - Creates normalized multilingual sentence embeddings through LangChain's embedding interface.
 - Uses a LangChain FAISS retriever for inner-product search (cosine similarity for normalized vectors).
+- Grades retrieved passages, rewrites the search query when needed, and limits retries to two.
 - Generates grounded answers with a local Hugging Face instruction model.
 - Displays retrieved passages and similarity scores for verification.
 - Includes basic retrieval metric functions and unit tests.
@@ -37,10 +38,19 @@ User question
 LangChain FAISS retriever -> top-k passages
    |
    v
-Context + question -> Hugging Face language model
-   |
-   v
-Answer + source passages
+LangGraph relevance grading
+   | relevant -> generate grounded answer
+   | not relevant -> rewrite query and retrieve again (up to two retries)
+   | retries exhausted -> no-evidence response
+```
+
+The workflow keeps the original question, active search query, retrieved passages,
+relevance result, and rewrite count in graph state. It only generates a grounded
+answer after passages pass the relevance check.
+
+```text
+LangGraph state:
+question | search_query | retrieved_chunks | is_relevant | rewrite_count | answer
 ```
 
 ## Requirements
@@ -169,17 +179,20 @@ rag-document-assistant/
 │   ├── config.py
 │   ├── pdf_processing.py  # LangChain document loading and splitting
 │   ├── vector_store.py    # LangChain embeddings and FAISS retriever
+│   ├── rag_workflow.py    # Stateful LangGraph retrieval workflow
 │   ├── generator.py
 │   └── evaluation.py
 ├── storage/
 │   └── .gitkeep
 └── tests/
-    └── test_rag_utils.py
+    ├── test_rag_utils.py
+    └── test_rag_workflow.py
 ```
 
 ## References
 
 - LangChain: https://python.langchain.com/docs/introduction/
+- LangGraph: https://langchain-ai.github.io/langgraph/
 - PyMuPDF: https://pymupdf.readthedocs.io/
 - Sentence Transformers: https://www.sbert.net/
 - FAISS: https://github.com/facebookresearch/faiss

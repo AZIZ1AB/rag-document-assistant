@@ -9,9 +9,10 @@ from src.config import (
 )
 from src.pdf_processing import load_pdf_documents, create_chunks
 from src.vector_store import (
-    build_vector_store, load_vector_store, load_embedding_model, retrieve,
+    build_vector_store, load_vector_store, load_embedding_model,
 )
 from src.generator import LocalAnswerGenerator
+from src.rag_workflow import build_rag_workflow
 
 st.set_page_config(page_title="RAG Document Assistant", page_icon="📚", layout="wide")
 st.title("📚 RAG Document Assistant")
@@ -79,33 +80,56 @@ else:
         question = st.chat_input("Ask a question about your documents...")
 
         if question:
-            with st.spinner("Searching for relevant passages..."):
-                embedding_model = get_embedding_model(embedding_name)
-                results = retrieve(
-                    question, index, chunks, embedding_model, int(top_k)
-                )
+            embedding_model = get_embedding_model(embedding_name)
+            generator = get_generator(generation_name)
+            workflow = build_rag_workflow(
+                index,
+                chunks,
+                embedding_model,
+                generator,
+                int(top_k),
+            )
+            try:
+                with st.spinner(
+                    "Running retrieval, relevance checks, query refinement, and answer generation..."
+                ):
+                    workflow_result = workflow.invoke(
+                        {
+                            "question": question,
+                            "search_query": question,
+                            "rewrite_count": 0,
+                        }
+                    )
+                results = workflow_result["retrieved_chunks"]
 
-            with st.expander("Retrieved sources", expanded=True):
-                if results:
-                    for number, item in enumerate(results, start=1):
-                        st.markdown(
-                            f"**[{number}] {item['source']} — page {item['page']}**  \n"
-                            f"Similarity: `{item['score']:.4f}`"
-                        )
-                        st.write(item["text"])
-                        st.divider()
-                else:
-                    st.write("No passages were retrieved.")
+                if workflow_result["rewrite_count"]:
+                    st.caption(
+                        "Refined search query: "
+                        f"`{workflow_result['search_query']}` "
+                        f"({workflow_result['rewrite_count']} rewrite(s))"
+                    )
+                if not workflow_result["is_relevant"]:
+                    st.warning(
+                        "No relevant passages were found after refining the search."
+                    )
 
-            with st.spinner("Generating an answer with the local language model..."):
-                generator = get_generator(generation_name)
-                try:
-                    answer = generator.answer(question, results)
-                    st.markdown("### Answer")
-                    st.write(answer)
-                except Exception as error:
-                    st.error(f"Generation failed: {error}")
-                    st.info("Check the model ID, available memory, and internet connection.")
+                with st.expander("Retrieved sources", expanded=True):
+                    if results:
+                        for number, item in enumerate(results, start=1):
+                            st.markdown(
+                                f"**[{number}] {item['source']} — page {item['page']}**  \n"
+                                f"Similarity: `{item['score']:.4f}`"
+                            )
+                            st.write(item["text"])
+                            st.divider()
+                    else:
+                        st.write("No passages were retrieved.")
+
+                st.markdown("### Answer")
+                st.write(workflow_result["answer"])
+            except Exception as error:
+                st.error(f"Question processing failed: {error}")
+                st.info("Check the model ID, available memory, and internet connection.")
     except Exception as error:
         st.error(f"Could not load the index: {error}")
         st.warning("Rebuild the index to ensure the FAISS index and metadata match.")
