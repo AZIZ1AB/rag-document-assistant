@@ -1,15 +1,15 @@
 # RAG Document Assistant
 
-A practical Retrieval-Augmented Generation (RAG) project built with **Python, Streamlit, PyMuPDF, Sentence Transformers, FAISS, and Hugging Face Transformers**.
+A practical Retrieval-Augmented Generation (RAG) project built with **Python, Streamlit, LangChain, PyMuPDF, Sentence Transformers, FAISS, and Hugging Face Transformers**.
 
 Upload PDF documents, build a searchable vector index, ask questions, and inspect the source passages (filename and page number) used to prepare each answer.
 
 ## Features
 
-- Extracts text page-by-page from PDF files.
-- Splits extracted text into overlapping chunks while preserving source, page, and chunk metadata.
-- Creates normalized multilingual sentence embeddings.
-- Uses FAISS inner-product search (cosine similarity for normalized vectors).
+- Loads PDF pages with LangChain document loaders.
+- Splits extracted text with LangChain's recursive text splitter while preserving source, page, and chunk metadata.
+- Creates normalized multilingual sentence embeddings through LangChain's embedding interface.
+- Uses a LangChain FAISS retriever for inner-product search (cosine similarity for normalized vectors).
 - Generates grounded answers with a local Hugging Face instruction model.
 - Displays retrieved passages and similarity scores for verification.
 - Includes basic retrieval metric functions and unit tests.
@@ -20,21 +20,21 @@ Upload PDF documents, build a searchable vector index, ask questions, and inspec
 PDF files
    |
    v
-PyMuPDF extraction (page + source metadata)
+LangChain PyMuPDF document loader (page + source metadata)
    |
    v
-Text chunking (900 characters, 150 overlap by default)
+LangChain recursive text splitter (900 characters, 150 overlap by default)
    |
    v
-Sentence Transformer embeddings
+LangChain Hugging Face embeddings
    |
    v
-FAISS vector index + chunks.json
+FAISS vector store + chunks.json
    |
 User question
    |
    v
-Question embedding -> FAISS top-k retrieval
+LangChain FAISS retriever -> top-k passages
    |
    v
 Context + question -> Hugging Face language model
@@ -167,8 +167,8 @@ rag-document-assistant/
 ├── src/
 │   ├── __init__.py
 │   ├── config.py
-│   ├── pdf_processing.py
-│   ├── vector_store.py
+│   ├── pdf_processing.py  # LangChain document loading and splitting
+│   ├── vector_store.py    # LangChain embeddings and FAISS retriever
 │   ├── generator.py
 │   └── evaluation.py
 ├── storage/
@@ -179,6 +179,7 @@ rag-document-assistant/
 
 ## References
 
+- LangChain: https://python.langchain.com/docs/introduction/
 - PyMuPDF: https://pymupdf.readthedocs.io/
 - Sentence Transformers: https://www.sbert.net/
 - FAISS: https://github.com/facebookresearch/faiss

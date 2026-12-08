@@ -6,3 +6,7 @@ transformers>=4.45
 accelerate>=0.34
 torch>=2.2
 numpy>=1.26
+langchain-community>=0.3.0
+langchain-core>=0.3.0
+langchain-huggingface>=0.1.0
+langchain-text-splitters>=0.3.0

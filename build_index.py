@@ -2,7 +2,7 @@ from src.config import (
     DOCUMENTS_DIR, INDEX_PATH, CHUNKS_PATH, CHUNK_SIZE, CHUNK_OVERLAP,
     EMBEDDING_MODEL, STORAGE_DIR,
 )
-from src.pdf_processing import extract_pdf_pages, create_chunks
+from src.pdf_processing import load_pdf_documents, create_chunks
 from src.vector_store import build_vector_store
 
 
@@ -16,7 +16,7 @@ def main():
     pages = []
     for pdf_path in pdf_files:
         print(f"Extracting: {pdf_path.name}")
-        pages.extend(extract_pdf_pages(pdf_path))
+        pages.extend(load_pdf_documents(pdf_path))
 
     chunks = create_chunks(pages, CHUNK_SIZE, CHUNK_OVERLAP)
     if not chunks:

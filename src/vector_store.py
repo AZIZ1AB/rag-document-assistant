@@ -2,14 +2,23 @@ import json
 from pathlib import Path
 
 import faiss
-import numpy as np
-from sentence_transformers import SentenceTransformer
+from langchain_community.docstore.in_memory import InMemoryDocstore
+from langchain_community.vectorstores import FAISS
+from langchain_community.vectorstores.utils import DistanceStrategy
+from langchain_core.documents import Document
+from langchain_core.retrievers import BaseRetriever
+from langchain_core.callbacks import CallbackManagerForRetrieverRun
+from langchain_huggingface import HuggingFaceEmbeddings
+from pydantic import ConfigDict
 
 from src.config import EMBEDDING_MODEL
 
 
 def load_embedding_model(model_name=EMBEDDING_MODEL):
-    return SentenceTransformer(model_name)
+    return HuggingFaceEmbeddings(
+        model_name=model_name,
+        encode_kwargs={"normalize_embeddings": True},
+    )
 
 
 def build_vector_store(chunks, index_path, chunks_path, model_name=EMBEDDING_MODEL):
@@ -17,25 +26,29 @@ def build_vector_store(chunks, index_path, chunks_path, model_name=EMBEDDING_MOD
     if not chunks:
         raise ValueError("No text chunks were found. Check your PDF files.")
 
-    model = load_embedding_model(model_name)
-    texts = [item["text"] for item in chunks]
-
-    embeddings = model.encode(
-        texts,
-        convert_to_numpy=True,
-        normalize_embeddings=True,
-        show_progress_bar=True,
-    ).astype("float32")
-
-    index = faiss.IndexFlatIP(embeddings.shape[1])
-    index.add(embeddings)
+    documents = [
+        Document(
+            page_content=item["text"],
+            metadata={
+                key: value
+                for key, value in item.items()
+                if key != "text"
+            },
+        )
+        for item in chunks
+    ]
+    vector_store = FAISS.from_documents(
+        documents,
+        load_embedding_model(model_name),
+        distance_strategy=DistanceStrategy.MAX_INNER_PRODUCT,
+    )
 
     index_path = Path(index_path)
     chunks_path = Path(chunks_path)
     index_path.parent.mkdir(parents=True, exist_ok=True)
     chunks_path.parent.mkdir(parents=True, exist_ok=True)
 
-    faiss.write_index(index, str(index_path))
+    faiss.write_index(vector_store.index, str(index_path))
     with chunks_path.open("w", encoding="utf-8") as file:
         json.dump(chunks, file, ensure_ascii=False, indent=2)
 
@@ -61,27 +74,68 @@ def load_vector_store(index_path, chunks_path):
     return index, chunks
 
 
+class _ScoredRetriever(BaseRetriever):
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+
+    vector_store: FAISS
+    k: int
+
+    def _get_relevant_documents(
+        self,
+        query: str,
+        *,
+        run_manager: CallbackManagerForRetrieverRun,
+    ) -> list[Document]:
+        documents_and_scores = self.vector_store.similarity_search_with_score(
+            query,
+            k=self.k,
+        )
+        results = []
+        for document, score in documents_and_scores:
+            document.metadata["score"] = float(score)
+            results.append(document)
+        return results
+
+
 def retrieve(question, index, chunks, embedding_model, top_k=4):
     """Return the top-k passages with similarity scores and metadata."""
     if not question.strip():
         return []
     if top_k < 1:
         raise ValueError("top_k must be at least 1")
+    if index.ntotal == 0:
+        return []
 
-    query_vector = embedding_model.encode(
-        [question],
-        convert_to_numpy=True,
-        normalize_embeddings=True,
-    ).astype("float32")
+    documents = {
+        str(position): Document(
+            page_content=item["text"],
+            metadata={
+                key: value
+                for key, value in item.items()
+                if key != "text"
+            },
+        )
+        for position, item in enumerate(chunks)
+    }
+    vector_store = FAISS(
+        embedding_function=embedding_model,
+        index=index,
+        docstore=InMemoryDocstore(documents),
+        index_to_docstore_id={
+            position: str(position)
+            for position in range(len(chunks))
+        },
+        distance_strategy=DistanceStrategy.MAX_INNER_PRODUCT,
+    )
+    retriever = _ScoredRetriever(
+        vector_store=vector_store,
+        k=min(top_k, index.ntotal),
+    )
 
-    scores, positions = index.search(query_vector, min(top_k, index.ntotal))
-    results = []
-
-    for score, position in zip(scores[0], positions[0]):
-        if position == -1:
-            continue
-        item = dict(chunks[int(position)])
-        item["score"] = float(score)
-        results.append(item)
-
-    return results
+    return [
+        {
+            **document.metadata,
+            "text": document.page_content,
+        }
+        for document in retriever.invoke(question)
+    ]

@@ -7,7 +7,7 @@ from src.config import (
     DOCUMENTS_DIR, INDEX_PATH, CHUNKS_PATH, EMBEDDING_MODEL,
     GENERATION_MODEL, CHUNK_SIZE, CHUNK_OVERLAP, TOP_K,
 )
-from src.pdf_processing import extract_pdf_pages, create_chunks
+from src.pdf_processing import load_pdf_documents, create_chunks
 from src.vector_store import (
     build_vector_store, load_vector_store, load_embedding_model, retrieve,
 )
@@ -46,7 +46,7 @@ if st.button("Build / Update index", type="primary", disabled=not uploaded_files
             destination = DOCUMENTS_DIR / safe_name
             destination.write_bytes(uploaded.getvalue())
             status.write(f"Extracting {safe_name}...")
-            all_pages.extend(extract_pdf_pages(destination))
+            all_pages.extend(load_pdf_documents(destination))
             progress.progress((i + 1) / len(uploaded_files))
 
         chunks = create_chunks(all_pages, int(chunk_size), int(overlap))
